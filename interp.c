@@ -114,7 +114,7 @@ static inline int parseWavHeader(FILE *f)
         if (g_Verbose)
             printf("%s: Bits per sample: %d\n", g_Filename, header.bitsPerSample);
 
-        /* Checking the presence of the optional "fact chunk" */
+        /* Checking the presence of the optional "fact" chunk */
         fread(&fact, sizeof(fact), 1, f);
 
         if (!CHECK_MAGIC(fact.chunkId, "fact"))
@@ -175,15 +175,26 @@ static inline int parseWavHeader(FILE *f)
 
         g_SampleLength = fact.sampleLength;
 
-        /* Initializing the peak chunk relative to the number of channels */
-        g_PeakChunkLength = sizeof(WavPeak) + sizeof(PeakPos) * g_NumChannels;
-        g_PeakChunk = malloc(g_PeakChunkLength);
+        /* Checking the presence of the optional "peak" chunk */
+        fread(chunk, 1, 4, f);
+
+        if (!CHECK_MAGIC(chunk, "PEAK"))
+            fseek(f, -4, SEEK_CUR);
+        else
+        {
+            /* Initializing the peak chunk relative to the number of channels */
+            g_PeakChunkLength = sizeof(WavPeak) + sizeof(PeakPos) * g_NumChannels;
+            g_PeakChunk = malloc(g_PeakChunkLength);
+
+            memcpy(g_PeakChunk->chunkId, "PEAK", 4);
+            fread(g_PeakChunk, g_PeakChunkLength-4, 1, f);
+
+            if (g_Verbose)
+                printf("%s: Peak chunk length: %d\n", g_Filename, g_PeakChunkLength);
+        }
 
         if (g_Verbose)
-        {
-            printf("%s: Peak chunk length: %d\n", g_Filename, g_PeakChunkLength);
             printf("%s: Samples length: %d\n", g_Filename, g_SampleLength);
-        }
     }
     /* Unsupported type */
     else
@@ -637,7 +648,10 @@ int main(int argc, char **argv)
         fclose(out);
 
         if (g_PeakChunk != NULL)
+        {
             free(g_PeakChunk);
+            g_PeakChunk = NULL;
+        }
 
         free(inBuf);
         free(outBuf);
